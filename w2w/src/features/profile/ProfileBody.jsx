@@ -4,6 +4,7 @@ import {profileOf, statsOf, canSeePhone} from '../../lib/profile'
 import {CAT_ICON, ORG_INFO, off, fmtDateTime} from '../../lib/domain'
 import Stars from '../../components/ui/Stars'
 import {Pill} from '../../components/ui/Card'
+import ListingImage from '../../components/listings/ListingImage'
 
 const ROLE_ICON = {business: Store, org: HeartHandshake, customer: ShoppingBag}
 const ROLE_LABEL = {business: 'Food business', customer: 'Customer'}
@@ -31,13 +32,13 @@ export default function ProfileBody({id}) {
     {p.since && <Line icon={CalendarDays}>On Waste2Worth since {new Date(p.since).toLocaleDateString([], {month: 'short', year: 'numeric'})}</Line>}
 
     {p.role === 'business' && <>
-      <dl className="facts"><Fact label="Rating" value={st.rating.n ? <>{st.rating.avg.toFixed(1)} <Star size={12} fill="#b7791f" color="#b7791f"/> ({st.rating.n})</> : 'No reviews yet'}/><Fact label="Items sold" value={st.sold}/><Fact label="Units donated" value={st.donated}/></dl>
+      <dl className="facts"><Fact label="Rating" value={st.rating.n ? <>{st.rating.avg.toFixed(1)} <Star size={12} fill="#b7791f" color="#b7791f"/> ({st.rating.n})</> : 'No reviews yet'}/><Fact label="Items sold" value={st.sold}/><Fact label="Units donated" value={st.donated}/><Fact label="Units composted" value={st.composted}/></dl>
       <h4>Available now</h4>{!st.listings.length && <small className="mut">Nothing listed right now.</small>}
-      {st.listings.map(l => {const C = CAT_ICON[l.cat]; return <p key={l.id} className="row"><C size={15} color="#1b7a43"/><span className="grow">{l.name}</span><b>NPR {l.price}</b><Pill>{off(l)}% OFF</Pill></p>})}
+      {st.listings.map(l => {const C = CAT_ICON[l.cat]; return <p key={l.id} className="row"><ListingImage listing={l} className="listing-mini-image"/><C size={15} color="#1b7a43"/><span className="grow">{l.name}</span><b>NPR {l.price}</b><Pill>{off(l)}% OFF</Pill></p>})}
       {!!st.reviews.length && <><h4>Recent reviews</h4>{st.reviews.map(r => <div key={r.id} className="rv"><div className="row"><b>{r.from}</b><Stars value={r.rating} size={13}/><small className="mut">{fmtDateTime(r.ts)}</small></div>{r.text && <p>{r.text}</p>}</div>)}</>}</>}
 
     {p.role === 'org' && <>
-      <dl className="facts"><Fact label="Collections done" value={st.collections}/><Fact label="Units received" value={st.received}/><Fact label="Accepts" value={`${p.min}–${p.max} per donation`}/></dl>
+      <dl className="facts"><Fact label="Collections done" value={st.collections}/><Fact label="Units received" value={st.received}/><Fact label="Accepts" value={`${p.min}–${p.max} per ${p.type === 'Compost Facility' ? 'collection' : 'donation'}`}/></dl>
       <h4>Accepted categories</h4><div className="row">{p.cats.map(c => {const C = CAT_ICON[c]; return <Pill key={c}><C size={11}/> {c}</Pill>})}</div>
       {p.type === 'Compost Facility' && <small className="mut"><Recycle size={12}/> Takes organic scraps and expired food.</small>}</>}
 

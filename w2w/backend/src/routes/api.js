@@ -4,14 +4,19 @@ import {asyncHandler, HttpError} from '../utils/errors.js'
 import {User} from '../models/index.js'
 import {register, login, me, bootstrap} from '../controllers/authController.js'
 import {updateProfile, getPublicProfile} from '../controllers/profileController.js'
-import {listListings, createListing, updateListing, deleteListing, setListingStatus, toggleFavorite} from '../controllers/listingController.js'
+import {listListings, createListing, updateListing, deleteListing, setListingStatus, toggleFavorite, approveListingReview} from '../controllers/listingController.js'
 import {listOrders, createOrder, updateOrder} from '../controllers/orderController.js'
 import {listDonations, createDonation, updateDonation} from '../controllers/donationController.js'
+import {updateCompostCollection} from '../controllers/compostCollectionController.js'
+import {uploadFoodConditionImage, uploadProductImages, uploadProductLabelImage, deletePendingMedia} from '../controllers/listingMediaController.js'
+import {listingUpload} from '../middleware/listingUpload.js'
 import {listReviews, createReview, updateReview, deleteReview} from '../controllers/reviewController.js'
 import {listNotifications, updateNotification, clearNotifications} from '../controllers/notificationController.js'
+import rateLimit from 'express-rate-limit'
 
 const router = Router()
 const protectedRouter = Router()
+const mediaUploadLimit = rateLimit({windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false})
 
 router.post('/auth/register', register)
 router.post('/auth/login', login)
@@ -31,8 +36,13 @@ protectedRouter.get('/users', asyncHandler(async (req, res) => {
 }))
 
 protectedRouter.get('/listings', listListings)
+protectedRouter.post('/listings/media/product-images', mediaUploadLimit, authorize('business'), listingUpload.array('images', 6), uploadProductImages)
+protectedRouter.post('/listings/media/food-condition', mediaUploadLimit, authorize('business'), listingUpload.single('image'), uploadFoodConditionImage)
+protectedRouter.post('/listings/media/product-label', mediaUploadLimit, authorize('business'), listingUpload.single('image'), uploadProductLabelImage)
+protectedRouter.delete('/listings/media', authorize('business'), deletePendingMedia)
 protectedRouter.post('/listings', authorize('business'), createListing)
 protectedRouter.patch('/listings/:id', authorize('business'), updateListing)
+protectedRouter.patch('/listings/:id/review', authorize('business'), approveListingReview)
 protectedRouter.delete('/listings/:id', authorize('business'), deleteListing)
 protectedRouter.patch('/listings/:id/status', authorize('business'), setListingStatus)
 protectedRouter.put('/favorites/:id', authorize('customer'), toggleFavorite)
@@ -44,6 +54,7 @@ protectedRouter.patch('/orders/:id', authorize('customer', 'business'), updateOr
 protectedRouter.get('/donations', authorize('business', 'org'), listDonations)
 protectedRouter.post('/donations', authorize('business'), createDonation)
 protectedRouter.patch('/donations/:id', authorize('business', 'org'), updateDonation)
+protectedRouter.patch('/compost-collections/:id', authorize('org'), updateCompostCollection)
 
 protectedRouter.get('/reviews', listReviews)
 protectedRouter.post('/reviews', authorize('customer', 'org'), createReview)

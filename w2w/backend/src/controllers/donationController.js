@@ -3,31 +3,43 @@ import {Donation, Listing, User, Order} from '../models/index.js'
 import {asyncHandler, HttpError} from '../utils/errors.js'
 import {fail} from '../utils/validate.js'
 import {notify} from '../utils/notifications.js'
+import {effectiveExpiryDate, getManualDates} from '../utils/listingDates.js'
 
 const id = () => `D${randomUUID().replace(/-/g, '')}`
 const code = () => String(randomInt(1000, 10000))
+const expired = listing => {
+  const expiry = effectiveExpiryDate(getManualDates(listing))
+  return expiry && expiry < new Date().toISOString().slice(0, 10)
+}
+const nonDistributable = listing => !listing || listing.distributionBlocked || listing.dest === 'compost'
+  || listing.cat === 'Organic Scraps' || expired(listing)
 
 function matches(org, donation) {
   const profile = org?.profile || {}
-  if (org?.role !== 'org' || !profile.cats?.includes(donation.cat)) return false
-  if (donation.dest === 'compost') return profile.type === 'Compost Facility'
-  if (profile.type === 'Compost Facility') return true
+  if (org?.role !== 'org' || profile.type === 'Compost Facility' || donation.dest === 'compost' || !profile.cats?.includes(donation.cat)) return false
   if (donation.src !== 'fresh' || profile.type === 'Animal Shelter' && !['Fruits', 'Vegetables'].includes(donation.cat)) return false
   return true
 }
 
 export const listDonations = asyncHandler(async (req, res) => {
+  if (req.user.role === 'org' && req.user.profile.type === 'Compost Facility') return res.json({items: []})
   const query = req.user.role === 'business'
-    ? {bizId: req.user.id}
-    : {$or: [{orgId: req.user.id}, {status: 'offered'}]}
+    ? {bizId: req.user.id, dest: {$ne: 'compost'}}
+    : {$or: [{orgId: req.user.id, dest: {$ne: 'compost'}}, {status: 'offered', dest: {$ne: 'compost'}}]}
   const items = await Donation.find(query).sort({createdAt: -1})
-  const result = req.user.role === 'org' ? items.filter(x => x.orgId === req.user.id || matches(req.user, x)) : items
+  const listings = await Listing.find({}, 'id distributionBlocked dest cat manualDates mfg exp')
+  const blockedListingIds = new Set(listings.filter(nonDistributable).map(listing => listing.id))
+  const result = req.user.role === 'org' ? items.filter(x =>
+    (x.orgId === req.user.id || matches(req.user, x)) && !(x.status === 'offered' && blockedListingIds.has(x.lid))
+  ) : items
   res.json({items: result})
 })
 
 export const createDonation = asyncHandler(async (req, res) => {
   const listing = await Listing.findOne({id: req.body.lid, bizId: req.user.id, status: {$ne: 'deleted'}})
   if (!listing) throw new HttpError(404, 'You can only donate your own listings')
+  fail(!listing.distributionBlocked, 'This listing is held for manual food or date review and cannot be distributed yet')
+  fail(listing.dest !== 'compost' && listing.cat !== 'Organic Scraps' && !expired(listing), 'Compost listings use the collection workflow, not donations')
   const q = Number(req.body.q)
   fail(Number.isInteger(q) && q >= 1, 'Enter a quantity of at least 1')
   const [orders, donations] = await Promise.all([
@@ -36,7 +48,7 @@ export const createDonation = asyncHandler(async (req, res) => {
   ])
   const available = Number(listing.qty) - [...orders, ...donations].reduce((sum, item) => sum + Number(item.q || 0), 0)
   fail(q <= available, `Only ${Math.max(available, 0)} available to donate`)
-  const dest = listing.cat === 'Organic Scraps' || listing.exp < new Date().toISOString().slice(0, 10) ? 'compost' : 'human'
+  const dest = listing.cat === 'Organic Scraps' || expired(listing) ? 'compost' : 'human'
   const src = listing.cat === 'Organic Scraps' ? 'organic' : dest === 'compost' ? 'expired' : 'fresh'
   const row = await Donation.create({
     id: id(), lid: listing.id, name: listing.name, cat: listing.cat, unit: listing.unit,
@@ -53,42 +65,50 @@ export const createDonation = asyncHandler(async (req, res) => {
 export const updateDonation = asyncHandler(async (req, res) => {
   const row = await Donation.findOne({id: req.params.id})
   if (!row) throw new HttpError(404, 'Donation not found')
+  const listing = await Listing.findOne({id: row.lid})
+  fail(row.dest !== 'compost' && req.user.profile.type !== 'Compost Facility', 'Compost listings use the collection workflow, not donations')
   const action = req.body.action
   if (action === 'accept' || action === 'reject') {
+    fail(action !== 'accept' || !nonDistributable(listing), 'This listing is held for manual review and cannot be accepted yet')
     fail(req.user.role === 'org' && row.status === 'offered' && matches(req.user, row), 'This offer is no longer available')
     if (action === 'accept') {
       const q = Number(req.body.q), min = Number(req.user.profile.min || 1), max = Math.min(row.q, Number(req.user.profile.max || 200))
       fail(Number.isInteger(q) && q >= min && q <= max, `Quantity must be ${min} to ${max}`)
-      row.q = q
-      row.status = 'accepted'
-      row.orgId = req.user.id
-      row.org = req.user.name
+      row.set({q, status: 'accepted', orgId: req.user.id, org: req.user.name})
       await notify(row.bizId, 'donation', 'Donation accepted', `${req.user.name} accepted ${q} ${row.unit} of ${row.name}`, '/business/donations')
     } else {
       const reason = String(req.body.reason || '').trim()
       fail(reason.length > 0, 'Add a reason')
-      row.rejections = [...(row.rejections || []), {orgId: req.user.id, org: req.user.name, reason}]
+      row.set('rejections', [...(row.rejections || []), {orgId: req.user.id, org: req.user.name, reason}])
       const orgs = await User.find({role: 'org'})
-      if (!orgs.some(org => matches(org, row) && !row.rejections.some(r => r.orgId === org.id))) row.status = 'rejected'
+      if (!orgs.some(org => matches(org, row) && !row.rejections.some(r => r.orgId === org.id))) row.set('status', 'rejected')
       await notify(row.bizId, 'donation', 'Donation declined', `${req.user.name} declined ${row.name}: ${reason}`, '/business/donations')
     }
-  } else if (action === 'schedule' || action === 'reissue' || action === 'verify' || action === 'collect') {
+  } else if (action === 'schedule') {
+    const isAssignedOrganization = req.user.role === 'org' && row.orgId === req.user.id
+    const isOwningBusiness = req.user.role === 'business' && row.bizId === req.user.id
+    fail(isAssignedOrganization || isOwningBusiness, 'Only the assigned organization or owning business can schedule this donation')
+    fail(row.status === 'accepted', 'This donation cannot be scheduled')
+    fail(!nonDistributable(listing), 'This listing is held for manual review or is no longer eligible for distribution')
+    const collectionMode = req.body.collectionMode
+    fail(['delivery', 'pickup'].includes(collectionMode), 'Choose pickup or delivery')
+    const slot = String(req.body.slot || '').trim()
+    fail(slot.length > 0, 'Choose a collection time')
+    let collectionAddress = row.bizAddress
+    if (collectionMode === 'delivery') {
+      if (req.user.role === 'org') collectionAddress = req.user.profile.address
+      else {
+        const org = await User.findOne({id: row.orgId}).select('profile')
+        collectionAddress = org?.profile?.address
+      }
+      fail(collectionAddress, 'The organization needs a delivery address on its profile')
+    }
+    row.set({status: 'scheduled', slot, collectionMode, collectionAddress, code: code(), tries: 0, locked: false, verified: false})
+    const notifyId = req.user.role === 'business' ? row.orgId : row.bizId
+    await notify(notifyId, 'donation', 'Collection scheduled', `${req.user.name} scheduled ${row.name} for ${slot} (${collectionMode}).`, req.user.role === 'business' ? '/org/collections' : '/business/donations')
+  } else if (action === 'reissue' || action === 'verify' || action === 'collect') {
     fail(req.user.role === 'org' && row.orgId === req.user.id, 'You can only manage your own collection')
-    if (action === 'schedule') {
-      fail(row.status === 'accepted', 'This donation cannot be scheduled')
-      const collectionMode = req.body.collectionMode
-      fail(['delivery', 'pickup'].includes(collectionMode), 'Choose pickup or delivery')
-      row.status = 'scheduled'
-      row.slot = String(req.body.slot || '').trim()
-      fail(row.slot.length > 0, 'Choose a collection time')
-      row.collectionMode = collectionMode
-      row.collectionAddress = collectionMode === 'pickup' ? row.bizAddress : req.user.profile.address
-      row.code = code()
-      row.tries = 0
-      row.locked = false
-      row.verified = false
-      await notify(row.bizId, 'donation', 'Collection scheduled', `${row.name} will be collected ${row.slot}.`, '/business/donations')
-    } else if (action === 'reissue') {
+    if (action === 'reissue') {
       fail(row.status === 'scheduled' && !row.verified, 'A new code cannot be issued now')
       row.code = code()
       row.tries = 0
@@ -125,7 +145,10 @@ export const updateDonation = asyncHandler(async (req, res) => {
     const dispatch = next[row.dispatch || 'scheduled']
     fail(dispatch, 'Already dispatched')
     row.dispatch = dispatch
-    if (dispatch === 'dispatched') row.prog = 0
+    if (dispatch === 'dispatched') {
+      row.prog = 0
+      row.dispatchedAt = Date.now()
+    }
     await notify(row.orgId, 'donation', dispatch === 'packed' ? 'Donation packed' : 'Donation dispatched', `${row.biz} ${dispatch} ${row.name}.`, '/org/collections')
   } else if (action === 'resolve') {
     fail(req.user.role === 'business' && row.bizId === req.user.id && row.status === 'discrepancy', 'This discrepancy cannot be resolved')

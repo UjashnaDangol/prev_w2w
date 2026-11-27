@@ -2,7 +2,9 @@ import {normEmail, validateSignup} from '../../lib/auth'
 import {apiRequest, saveToken, clearToken, getToken} from '../../lib/api'
 import {seed} from '../../lib/seed'
 
-export const createAccountsSlice = ({set, get, mut, me, as}) => ({
+export const createAccountsSlice = ({set, get, mut, me, as}) => {
+  let bootstrapRevision = 0
+  return ({
     register: async f => {
       const errors = validateSignup(f, get().users)
       if (Object.keys(errors).length) return {errors}
@@ -20,8 +22,18 @@ export const createAccountsSlice = ({set, get, mut, me, as}) => ({
       } catch (e) { return {error: e.message} }
     },
     refreshBackend: async () => {
+      const revision = ++bootstrapRevision
       const {user, users, db} = await apiRequest('/bootstrap')
-      set({users, session: user.id, db})
+      if (revision === bootstrapRevision) {
+        const previousProgress = new Map(get().db.orders.map(order => [order.id, order]))
+        const orders = db.orders.map(order => {
+          const previous = previousProgress.get(order.id)
+          return previous?.status === 'out for delivery' && order.status === 'out for delivery'
+            ? {...order, prog: Math.max(previous.prog || 0, order.prog || 0)}
+            : order
+        })
+        set({users, session: user.id, db: {...db, orders}})
+      }
       return user
     },
     resumeSession: async () => {
@@ -38,7 +50,8 @@ export const createAccountsSlice = ({set, get, mut, me, as}) => ({
     },
     logout: () => {clearToken(); set({session: null, users: [], db: seed()})},
 
-})
+  })
+}
 
 async function beginSession({token}, get) {
   saveToken(token)

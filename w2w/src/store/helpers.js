@@ -16,3 +16,13 @@ export function persistMutation(get, path, method, body) {
       catch (refreshError) { toast.error(refreshError.message) }
     })
 }
+
+export async function persistMutationAndRefresh(get, path, method, body) {
+  try {
+    await apiRequest(path, {method, body})
+    await get().refreshBackend()
+    return ''
+  } catch (error) {
+    return error.message
+  }
+}

@@ -1,11 +1,14 @@
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 export const normEmail = e => e.trim().toLowerCase()
-export const phoneDigits = p => p.replace(/\D/g, '')
+export const phoneDigits = p => String(p == null ? '' : p).replace(/\D/g, '')
 export const phoneKey = p => phoneDigits(p).slice(-10)
 /* phone numbers are exactly 10 digits, nothing else */
 export const PHONE_LEN = 10
-export const phoneOk = p => /^\d{10}$/.test(p.trim())
-export const panOk = p => !p.trim() || /^\d{9}$/.test(p.trim())
+export const phoneOk = p => /^\d{10}$/.test(String(p == null ? '' : p).trim())
+export const panOk = p => {
+  const value = String(p == null ? '' : p).trim()
+  return !value || /^\d{9}$/.test(value)
+}
 
 export const strength = pw => {
   let s = 0

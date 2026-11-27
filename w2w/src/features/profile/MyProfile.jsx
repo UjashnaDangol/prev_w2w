@@ -16,10 +16,21 @@ const NAME_LABEL = {customer: 'Full name', business: 'Business name', org: 'Orga
 /* "My profile" for every role: how others see you, plus the details you can change. */
 export default function MyProfile() {
   const me = useMe(), users = useStore(s => s.users), update = useStore(s => s.updateProfile), p = me.profile
-  const [f, setF] = useState({name: me.name, contact: me.contact, phone: me.phone, address: p.address, regNo: p.regNo || '', desc: p.desc || '', pick: p.pick || PICKUP[1]})
+  const [f, setF] = useState({name: me.name || '', contact: me.contact || '', phone: me.phone || '', address: p.address || '', regNo: p.regNo || '', desc: p.desc || '', pick: p.pick || PICKUP[1]})
+  const [saving, setSaving] = useState(false)
   const set = (k, v) => setF({...f, [k]: v}), errs = validateProfile(f, me.role, users, me.id), first = Object.values(errs)[0]
   const text = (k, label, props = {}) => <Field label={label} error={errs[k]}><input value={f[k]} onChange={e => set(k, e.target.value)} {...props}/></Field>
-  const save = () => {const e = update(f); e ? toast.error(e) : toast.success('Profile saved')}
+  const save = async () => {
+    setSaving(true)
+    try {
+      const error = await update(f)
+      error ? toast.error(error) : toast.success('Profile saved')
+    } catch (error) {
+      toast.error(error.message)
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return <Page title="My Profile">
     <div className="grid two" style={{alignItems: 'start'}}>
@@ -33,6 +44,6 @@ export default function MyProfile() {
         {me.role === 'org' && text('desc', 'About the organization', {maxLength: 160})}
         {me.role === 'business' && <Field label="Pickup window"><select value={f.pick} onChange={e => set('pick', e.target.value)}>{PICKUP.map(x => <option key={x}>{x}</option>)}</select></Field>}
         <small className="mut">Email ({me.email}) cannot be changed.</small>
-        <div><Button icon={Save} disabled={!!first} onClick={save}>Save profile</Button></div></Card>
+        <div><Button icon={Save} disabled={!!first || saving} onClick={save}>{saving ? 'Saving…' : 'Save profile'}</Button></div></Card>
     </div></Page>
 }

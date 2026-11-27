@@ -9,6 +9,7 @@ import {createDispatchSlice} from './slices/dispatch'
 import {createReviewsSlice} from './slices/reviews'
 import {createDonationsSlice} from './slices/donations'
 import {createProfileSlice} from './slices/profile'
+import {createCompostSlice} from './slices/compost'
 
 /* One persisted store. Each slice owns the actions of one area and receives the same helpers:
    mut(fn)  edit a copy of db and save it      me()  signed-in user      as(role)  signed-in user if they have that role */
@@ -26,7 +27,8 @@ export const useStore = create(persist((set, get) => {
     ...createDispatchSlice(ctx),
     ...createReviewsSlice(ctx),
     ...createDonationsSlice(ctx),
-    ...createProfileSlice(ctx)
+    ...createProfileSlice(ctx),
+    ...createCompostSlice(ctx)
   }
 }, {name: 'w2w-store-v2', version: 2}))
 

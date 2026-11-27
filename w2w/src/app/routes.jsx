@@ -13,7 +13,7 @@ import OCol from '../features/org/Collections'
 import OReq from '../features/org/Requirements'
 import MyProfile from '../features/profile/MyProfile'
 
-export const ROLES = [['customer', 'Customer', ShoppingBag, 'Buy surplus food at a discount'], ['business', 'Business', Store, 'List surplus food to sell or donate'], ['org', 'Organization', HeartHandshake, 'Receive donated food or scraps']]
+export const ROLES = [['customer', 'Customer', ShoppingBag, 'Buy surplus food at a discount'], ['business', 'Business', Store, 'List surplus food to sell or donate'], ['org', 'Organization', HeartHandshake, 'Receive food donations or manage compost collections']]
 const PROFILE = {path: 'profile', label: 'My Profile', icon: UserCircle, el: MyProfile}
 export const NAV = {
   business: [{path: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, el: BDash}, {path: 'listings', label: 'My Listings', icon: Package, el: BList}, {path: 'orders', label: 'Orders', icon: ClipboardList, el: BOrd}, {path: 'donations', label: 'Donations', icon: HeartHandshake, el: BDon}, {path: 'reviews', label: 'Reviews', icon: Star, el: BRev}, PROFILE],

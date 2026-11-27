@@ -9,7 +9,7 @@ export const seed = () => {
       {...b, id: 'L3', name: 'Veg Meal Box', cat: 'Meals', qty: 8, unit: 'boxes', orig: 300, price: 150, mfg: dstr(0), exp: dstr(1), allergens: 'Soy', thr: 0, donate: false, store: 'Refrigerated', biz: 'Fresh Kitchen', bizId: 'seed-fk', dist: 2},
       {...b, id: 'L4', name: 'Fruit Basket', cat: 'Fruits', qty: 6, unit: 'baskets', orig: 400, price: 200, mfg: dstr(-2), exp: dstr(2), allergens: '', thr: 0, donate: false, biz: 'Fresh Mart', bizId: 'seed-fm', dist: 3.2}
     ],
-    orders: [], favs: {}, notifs: [], reviews: [],
+    orders: [], compostCollections: [], favs: {}, notifs: [], reviews: [],
     donations: [{id: 'D1', lid: null, name: 'Vegetable Box', cat: 'Vegetables', unit: 'kg', biz: 'Fresh Mart', bizId: 'seed-fm', q: 15, q0: 15, dl: 'Today, 6 PM', status: 'offered', dest: 'human', src: 'fresh', rejections: []}]
   }
 }

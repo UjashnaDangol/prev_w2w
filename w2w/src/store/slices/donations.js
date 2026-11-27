@@ -1,10 +1,11 @@
 import {rid, otp, avail, routeOf, matchOrg} from '../../lib/domain'
-import {find, note, persistMutation} from '../helpers'
+import {find, note, persistMutation, persistMutationAndRefresh} from '../helpers'
 
 export const createDonationsSlice = ({set, get, mut, me, as}) => ({
     offer: (l, q, dl) => {
       const u = as('business'), d0 = get().db, cur = find(d0, 'listings', l.id)
       if (!cur || cur.bizId !== u?.id || cur.status === 'deleted') return 'You can only donate your own listings'
+      if (cur.dest === 'compost' || routeOf(cur) === 'compost') return 'Compost listings use the collection workflow, not donations'
       const m = avail(d0, cur)
       if (!Number.isInteger(q) || q < 1) return 'Enter a quantity of at least 1'
       if (q > m) return 'Only ' + m + ' available to donate'
@@ -17,34 +18,24 @@ export const createDonationsSlice = ({set, get, mut, me, as}) => ({
       persistMutation(get, '/donations', 'POST', {lid: cur.id, q, dl})
       return ''
     },
-    accept: (id, q) => {
+    accept: async (id, q) => {
       const u = as('org'), x = u && find(get().db, 'donations', id), p = u?.profile
       if (!x || x.status !== 'offered' || !matchOrg(u, x)) return 'This offer is no longer available'
       const mx = Math.min(x.q, p.max)
       if (!Number.isInteger(q) || q < p.min || q > mx) return `Quantity must be ${p.min} to ${mx}`
-      mut(d => {const y = find(d, 'donations', id); y.q = q; y.status = 'accepted'; y.orgId = u.id; y.org = u.name; note(d, y.bizId, 'donation', 'Donation accepted', `${u.name} accepted ${q} ${y.unit} of ${y.name}`, '/business/donations')})
-      persistMutation(get, `/donations/${encodeURIComponent(id)}`, 'PATCH', {action: 'accept', q})
-      return ''
+      return persistMutationAndRefresh(get, `/donations/${encodeURIComponent(id)}`, 'PATCH', {action: 'accept', q})
     },
-    reject: (id, r) => {
+    reject: async (id, r) => {
       const u = as('org'), x = u && find(get().db, 'donations', id)
-      if (!x || x.status !== 'offered') return 'This offer is no longer available'
+      if (!u || !x || x.status !== 'offered' || !matchOrg(u, x)) return 'This offer is no longer available'
       if (!r.trim()) return 'Add a reason'
-      mut(d => {
-        const y = find(d, 'donations', id); y.rejections.push({orgId: u.id, org: u.name, reason: r.trim()})
-        const left = get().users.some(o => matchOrg(o, y) && !y.rejections.some(z => z.orgId === o.id))
-        if (!left) y.status = 'rejected'
-        note(d, y.bizId, 'donation', 'Donation declined', `${u.name} declined ${y.name}: ${r.trim()}`, '/business/donations')
-      })
-      persistMutation(get, `/donations/${encodeURIComponent(id)}`, 'PATCH', {action: 'reject', reason: r.trim()})
-      return ''
+      return persistMutationAndRefresh(get, `/donations/${encodeURIComponent(id)}`, 'PATCH', {action: 'reject', reason: r.trim()})
     },
-    schedule: (id, slot, collectionMode = 'pickup') => {
-      const u = as('org'), x = u && find(get().db, 'donations', id)
-      if (!x || x.orgId !== u.id || x.status !== 'accepted') return
-      const code = otp()
-      mut(d => {const y = find(d, 'donations', id); Object.assign(y, {status: 'scheduled', slot, collectionMode, code, tries: 0, locked: false, verified: false}); note(d, y.bizId, 'donation', 'Collection scheduled', `${y.name} will be collected ${slot}. Handover code ${code}`, '/business/donations')})
-      persistMutation(get, `/donations/${encodeURIComponent(id)}`, 'PATCH', {action: 'schedule', slot, collectionMode})
+    schedule: async (id, slot, collectionMode = 'pickup') => {
+      const business = as('business'), org = as('org'), u = business || org, x = u && find(get().db, 'donations', id)
+      const ownsDonation = business ? x?.bizId === business.id : org && x?.orgId === org.id
+      if (!x || !ownsDonation || x.status !== 'accepted') return 'This donation cannot be scheduled'
+      return persistMutationAndRefresh(get, `/donations/${encodeURIComponent(id)}`, 'PATCH', {action: 'schedule', slot, collectionMode})
     },
     reissueCode: id => {
       const u = as('org'), x = u && find(get().db, 'donations', id)
@@ -79,11 +70,15 @@ export const createDonationsSlice = ({set, get, mut, me, as}) => ({
       persistMutation(get, `/donations/${encodeURIComponent(id)}`, 'PATCH', {action: 'collect', actual: act})
       return ''
     },
-    resolve: id => {
+    resolve: async id => {
       const u = as('business'), x = u && find(get().db, 'donations', id)
-      if (!x || x.bizId !== u.id || x.status !== 'discrepancy') return
-      mut(d => {const y = find(d, 'donations', id); y.status = 'collected'; note(d, y.orgId, 'donation', 'Recorded quantity accepted', `${u.name} accepted ${y.act} ${y.unit} of ${y.name}. You can leave feedback now.`, '/org/collections')})
-      persistMutation(get, `/donations/${encodeURIComponent(id)}`, 'PATCH', {action: 'resolve'})
+      if (!x || x.bizId !== u.id || x.status !== 'discrepancy') return 'This discrepancy cannot be resolved'
+      return persistMutationAndRefresh(get, `/donations/${encodeURIComponent(id)}`, 'PATCH', {action: 'resolve'})
+    },
+    deleteDonation: async id => {
+      const u = as('business'), x = u && find(get().db, 'donations', id)
+      if (!x || x.bizId !== u.id || x.status !== 'rejected') return 'Only declined donations can be deleted'
+      return persistMutationAndRefresh(get, `/donations/${encodeURIComponent(id)}`, 'PATCH', {action: 'delete'})
     },
 
 })

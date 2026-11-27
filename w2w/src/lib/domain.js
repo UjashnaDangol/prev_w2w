@@ -53,14 +53,19 @@ export const dayGroup = ts => {
 export const fmtDateTime = ts => new Date(ts).toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})
 
 /* ---------- routing: organic scraps and expired food go to compost ---------- */
-export const isExpired = l => !!l.exp && l.exp < dstr(0)
+export const isExpired = l => {
+  const strictDates = [l.manualDates?.expiryDate, l.manualDates?.useByDate].filter(Boolean).map(value => value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10)).sort()
+  const date = strictDates[0] || l.manualDates?.bestBeforeDate || l.exp
+  const normalized = date instanceof Date ? date.toISOString().slice(0, 10) : String(date || '').slice(0, 10)
+  return !!normalized && normalized < dstr(0)
+}
 export const routeOf = l => (l.cat === 'Organic Scraps' || isExpired(l)) ? 'compost' : 'human'
 
 /* ---------- quantity: one pool per listing, so stock is never sold and donated twice ---------- */
 export const committed = (d, l) => sum(d.orders.filter(o => o.lid === l.id && o.status !== 'cancelled'), o => o.q)
 export const donated = (d, l) => sum(d.donations.filter(x => x.lid === l.id && x.status !== 'rejected'), x => x.q)
 export const avail = (d, l) => l.qty - committed(d, l) - donated(d, l)
-export const sellable = (d, l) => l.status !== 'active' || l.type === 'donation' || routeOf(l) === 'compost'
+export const sellable = (d, l) => l.status !== 'active' || l.distributionBlocked || l.type === 'donation' || l.type === 'compost' || l.dest === 'compost' || routeOf(l) === 'compost'
   ? 0 : Math.max(0, avail(d, l) - (l.donate ? Math.max(0, l.thr - donated(d, l)) : 0))
 export const mineIds = (d, bizId) => d.listings.filter(l => l.bizId === bizId && l.status !== 'deleted').map(l => l.id)
 
@@ -72,7 +77,7 @@ export const bizRating = (d, bizId) => {
 
 /* ---------- listing validation (used by the form and re-checked by the store) ---------- */
 export const listingErrors = (f, {min = 0, hasOrders = false, wasType} = {}) => {
-  const e = [], qty = +f.qty, dn = f.type === 'donation' || routeOf(f) === 'compost'
+  const e = [], qty = +f.qty, dn = f.type === 'donation' || f.type === 'compost' || routeOf(f) === 'compost'
   if (!Number.isInteger(qty) || qty < 1) e.push('Quantity must be a whole number of at least 1')
   else if (qty < min) e.push(`Quantity cannot be below ${min}, which is already ordered or donated`)
   if (!dn) {
@@ -80,7 +85,7 @@ export const listingErrors = (f, {min = 0, hasOrders = false, wasType} = {}) => 
     else if (!(+f.price > 0) || +f.price >= +f.orig) e.push('Surplus price must be above 0 and below the original price')
     if (f.donate && (!Number.isInteger(+f.thr) || +f.thr < 0 || +f.thr > qty)) e.push('Donation threshold must be between 0 and the quantity')
   }
-  if (wasType === 'sale' && dn && hasOrders) e.push('This listing already has orders, so it cannot become a donation')
+  if (wasType === 'sale' && dn && hasOrders) e.push('This listing already has orders, so it cannot become a donation or compost collection')
   if (f.cat !== 'Organic Scraps' && !f.mfg) e.push('Manufacturing date required')
   if (f.mfg) {
     if (f.mfg > dstr(0)) e.push('Manufacturing date cannot be in the future')
@@ -117,9 +122,13 @@ export const assess = f => {
 
 /* ---------- organization matching ---------- */
 export const matchOrg = (u, x) => u.role === 'org'
-  && (x.dest === 'compost' ? u.profile.type === 'Compost Facility' : u.profile.type !== 'Compost Facility')
+  && u.profile.type !== 'Compost Facility'
+  && x.dest !== 'compost'
   && u.profile.cats.includes(x.cat) && x.q >= u.profile.min
-export const feed = (d, u) => d.donations.filter(x => x.status === 'offered' && !(x.rejections || []).some(r => r.orgId === u.id) && matchOrg(u, x))
+export const feed = (d, u) => {
+  const blocked = new Set(d.listings.filter(listing => listing.distributionBlocked || routeOf(listing) === 'compost').map(listing => listing.id))
+  return d.donations.filter(x => x.status === 'offered' && !blocked.has(x.lid) && !(x.rejections || []).some(r => r.orgId === u.id) && matchOrg(u, x))
+}
 
 const dist = id => Math.round((1 + [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 40 / 10) * 10) / 10
 export const distOf = dist
